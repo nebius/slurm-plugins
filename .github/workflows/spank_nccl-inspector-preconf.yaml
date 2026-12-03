@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    name: Arch ${{ matrix.arch }} / Slurm ${{ matrix.slurm_version }}
+    name: ${{ matrix.target.distribution }} / Slurm ${{ matrix.target.slurm_version }} / ${{ matrix.arch }}
     permissions:
       contents: read
     runs-on: ${{ matrix.runner }}
@@ -17,16 +17,18 @@ jobs:
       fail-fast: false
       matrix:
         arch: ['amd64', 'arm64']
-        slurm_version:
-          - '25.11.5'
-          - '26.05.6-nebius-1'
+        target:
+          - slurm_version: '25.11.8'
+            distribution: 'ubuntu24.04'
+            image: 'cr.nebius.cloud/ml-containers/slurm:25.11.8-ubuntu24.04-20261202134529'
+          - slurm_version: '26.05.6-nebius-1'
+            distribution: 'ubuntu24.04'
+            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-ubuntu24.04-20261202134529'
+          - slurm_version: '26.05.6-nebius-1'
+            distribution: 'ubuntu26.04'
+            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-ubuntu26.04-20261202134529'
 
         include:
-          - slurm_version: '25.11.5'
-            image_daytime: '20260421092341'
-          - slurm_version: '26.05.6-nebius-1'
-            image_daytime: '20261118144315'
-
           - arch: 'amd64'
             platform: 'linux/amd64'
             runner: 'ubuntu-24.04'
@@ -36,8 +38,7 @@ jobs:
             runner: 'ubuntu-24.04-arm'
             lib_arch: 'aarch64'
 
-          - distribution: 'ubuntu24.04'
-          - deb_release: &plugin_release '7'
+          - deb_release: &plugin_release '8'
 
     steps:
       - name: Checkout repository
@@ -52,12 +53,12 @@ jobs:
           context: spank/nccl-inspector-preconf
           file: spank/nccl-inspector-preconf/Dockerfile
           push: false
-          tags: nccl_inspector_preconf_builder:slurm_${{ matrix.slurm_version }}_${{ matrix.distribution }}_${{ matrix.deb_release }}
+          tags: nccl_inspector_preconf_builder:slurm_${{ matrix.target.slurm_version }}_${{ matrix.target.distribution }}_${{ matrix.deb_release }}
           platforms: ${{ matrix.platform }}
           load: true
           build-args: |
-            SLURM_VERSION=${{ matrix.slurm_version }}
-            IMAGE_DAYTIME=${{ matrix.image_daytime }}
+            SLURM_VERSION=${{ matrix.target.slurm_version }}
+            BASE_IMAGE=${{ matrix.target.image }}
             PLUGIN_NAME=spank_nccl_inspector_preconf
             DEB_RELEASE=${{ matrix.deb_release }}
             ARCH=${{ matrix.arch }}
@@ -71,24 +72,26 @@ jobs:
       - name: Copy build artifacts from container
         # language=bash
         run: |
-          container_id=$(docker create nccl_inspector_preconf_builder:slurm_${{ matrix.slurm_version }}_${{ matrix.distribution }}_${{ matrix.deb_release }})
+          container_id=$(docker create nccl_inspector_preconf_builder:slurm_${{ matrix.target.slurm_version }}_${{ matrix.target.distribution }}_${{ matrix.deb_release }})
           docker cp "${container_id}:/artifacts/." ./artifacts/
           docker rm "${container_id}"
 
       - name: Write build metadata
         # language=bash
         run: |
-          cat > "artifacts/metadata-${{ matrix.slurm_version }}-${{ matrix.deb_release }}-${{ matrix.arch }}.json" <<EOF
+          cat > "artifacts/metadata-${{ matrix.target.slurm_version }}-${{ matrix.deb_release }}-${{ matrix.target.distribution }}-${{ matrix.arch }}.json" <<EOF
           {
             "arch": "${{ matrix.arch }}",
-            "slurm_version": "${{ matrix.slurm_version }}"
+            "slurm_version": "${{ matrix.target.slurm_version }}",
+            "distribution": "${{ matrix.target.distribution }}",
+            "base_image": "${{ matrix.target.image }}"
           }
           EOF
 
       - name: Upload release bundle as artifact
         uses: actions/upload-artifact@v7
         with:
-          name: spank-nccl-inspector-preconf_slurm${{ matrix.slurm_version }}_deb${{ matrix.deb_release }}_${{ matrix.distribution }}_${{ matrix.arch }}
+          name: spank-nccl-inspector-preconf_slurm${{ matrix.target.slurm_version }}_deb${{ matrix.deb_release }}_${{ matrix.target.distribution }}_${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
           retention-days: 7
@@ -96,7 +99,7 @@ jobs:
   release:
     name: Release bundle ${{ matrix.bundle_release }} / ${{ matrix.distribution }}
     needs: [build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
 
@@ -105,7 +108,7 @@ jobs:
       matrix:
         bundle_release: [*plugin_release]
         deb_release: [*plugin_release]
-        distribution: ['ubuntu24.04']
+        distribution: ['ubuntu24.04', 'ubuntu26.04']
 
     concurrency:
       group: release-spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}
@@ -127,14 +130,16 @@ jobs:
         # language=bash
         run: |
           {
-            echo '| Slurm version | Arch |'
-            echo '| :---: | :---: |'
+            echo '| Slurm version | Ubuntu | Arch |'
+            echo '| :---: | :---: | :---: |'
             find artifacts -type f -name 'metadata-*.json' -print | sort | while read -r file; do
               slurm_version=$(jq -r '.slurm_version' "$file")
+              distribution=$(jq -r '.distribution' "$file")
               arch=$(jq -r '.arch' "$file")
 
-              printf '| `%s` | `%s` |\n' \
+              printf '| `%s` | `%s` | `%s` |\n' \
                 "$slurm_version" \
+                "$distribution" \
                 "$arch"
             done
           } > release_body.md
@@ -145,7 +150,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # language=bash
         run: |
-          tag="spank-nccl-inspector-preconf-${{ matrix.bundle_release }}"
+          tag="spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
@@ -158,8 +163,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: spank-nccl-inspector-preconf-${{ matrix.bundle_release }}
-          name: SPANK NCCL Inspector Preconf v${{ matrix.bundle_release }}
+          tag_name: spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}
+          name: SPANK NCCL Inspector Preconf v${{ matrix.bundle_release }} / ${{ matrix.distribution }}
           body_path: release_body.md
           draft: false
           prerelease: false

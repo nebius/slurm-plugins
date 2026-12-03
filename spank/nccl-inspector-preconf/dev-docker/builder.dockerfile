@@ -1,11 +1,5 @@
-ARG SLURM_VERSION
-ARG IMAGE_DAYTIME
-# Or arm64
-ARG ARCH="amd64"
-
-ARG PLUGIN_NAME
-
-FROM cr.eu-north1.nebius.cloud/ml-containers/slurm:${SLURM_VERSION}-${IMAGE_DAYTIME}-${ARCH} AS builder
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS builder
 
 ARG PLUGIN_NAME
 

@@ -113,24 +113,35 @@ srun --slurmd-debug=debug2 ...
 ## Release builds
 
 The `Build NCCL Inspector Pre-Conf` workflow builds DEBs for `amd64` and `arm64`
-for every Slurm version listed in the matrix of
+for every Slurm/Ubuntu pair listed in the `target` matrix of
 [`spank_nccl-inspector-preconf.yaml`](../../.github/workflows/spank_nccl-inspector-preconf.yaml).
-Each version is built on the base image
-`cr.eu-north1.nebius.cloud/ml-containers/slurm:<slurm_version>-<image_daytime>`,
-where `image_daytime` is the timestamp of the base image build and is set per
-Slurm version in the same matrix.
+Each target pins the complete `cr.nebius.cloud/ml-containers/slurm` image reference.
+The current targets are:
+
+| Slurm | Distribution |
+| --- | --- |
+| 25.11.8 | ubuntu24.04 |
+| 26.05.6-nebius-1 | ubuntu24.04 |
+| 26.05.6-nebius-1 | ubuntu26.04 |
+
+All targets use image timestamp `20261202134529`.
 
 The shared `plugin_release` YAML anchor sets both the package revision and the
-bundle release number. Increment it once for every rebuild. The GitHub release is
-named `spank-nccl-inspector-preconf-<plugin_release>` and the package version is
-`<slurm_version>-<plugin_release>`.
+bundle release number. Increment it once for every rebuild. A separate GitHub
+release is published for each Ubuntu distribution, named
+`spank-nccl-inspector-preconf-<plugin_release>-<distribution>`.
+The package version is `<slurm_version>-<plugin_release>`. DEB and standalone
+`.so` filenames include the version and architecture, without the Ubuntu version.
+The workflow keeps Ubuntu variants separate when downloading release artifacts.
 
-To build for a new Slurm release, update its `slurm_version` and `image_daytime`
-in the matrix and increment `plugin_release`.
+To build for a new Slurm/Ubuntu pair, add its `slurm_version`, `distribution`,
+and full `image` reference to the target matrix and increment `plugin_release`.
 
-After the workflow publishes the GitHub release, publish its DEBs to Nebius APT
+After the workflow publishes the GitHub releases, publish their DEBs to the
+corresponding Ubuntu distributions in Nebius APT
 through TeamCity. GitHub publication alone does not make the packages available
-in APT. Consumers must use the matching Slurm version and plugin revision.
+in APT. Consumers must use the matching Slurm version, Ubuntu distribution, architecture,
+and plugin revision.
 
 ## Development
 
@@ -144,7 +155,7 @@ static analysis.
 make docker-headers
 ```
 
-This populates `vendor/slurm`.
+This populates `vendor/slurm`. Fetch headers again when switching target images.
 
 You can override the Slurm version:
 
@@ -163,7 +174,8 @@ Useful overrides:
 ```bash
 make ARCH=amd64 docker-build
 make ARCH=arm64 docker-build
-make SLURM_VERSION=<VERSION> docker-build
+make SLURM_VERSION=26.05.6-nebius-1 DISTRIBUTION=ubuntu26.04 docker-build
+make BASE_IMAGE=<FULL_IMAGE_REFERENCE> docker-build
 ```
 
 The resulting shared object is written to:
