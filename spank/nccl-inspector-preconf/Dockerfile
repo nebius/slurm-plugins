@@ -1,7 +1,5 @@
-ARG SLURM_VERSION
-ARG IMAGE_DAYTIME
-ARG PLUGIN_NAME
-FROM cr.eu-north1.nebius.cloud/ml-containers/slurm:${SLURM_VERSION}-${IMAGE_DAYTIME} AS builder
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS builder
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -40,6 +38,7 @@ RUN mkdir -p ./build && \
 
 WORKDIR /usr/src/nccl-inspector-preconf-deb
 
+ARG SLURM_VERSION
 ARG DEB_RELEASE
 ARG ARCH
 ARG LIB_ARCH

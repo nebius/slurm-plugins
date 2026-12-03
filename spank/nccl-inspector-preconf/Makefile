@@ -10,8 +10,10 @@ else
 ARCH_LIB = x86_64
 endif
 
-SLURM_VERSION ?= 25.11.3
-DOCKER_IMAGE_DAYTIME ?= 20260324153054
+SLURM_VERSION ?= 25.11.8
+DISTRIBUTION ?= ubuntu24.04
+DOCKER_IMAGE_DAYTIME ?= 20261202134529
+BASE_IMAGE ?= cr.nebius.cloud/ml-containers/slurm:$(SLURM_VERSION)-$(DISTRIBUTION)-$(DOCKER_IMAGE_DAYTIME)
 
 BUILD_DIR := build
 SLURM_HEADERS_DIR := vendor/slurm
@@ -43,9 +45,7 @@ docker-headers: $(SLURM_HEADERS_DIR)
 		-t $(DOCKER_HEADERS_IMAGE) \
 		-f dev-docker/headers.dockerfile \
 		--platform linux/$(ARCH) \
-		--build-arg ARCH=$(ARCH) \
-		--build-arg SLURM_VERSION=$(SLURM_VERSION) \
-		--build-arg IMAGE_DAYTIME=$(DOCKER_IMAGE_DAYTIME) \
+		--build-arg BASE_IMAGE=$(BASE_IMAGE) \
 		.
 
 	@docker run \
@@ -60,9 +60,7 @@ docker-build: $(BUILD_DIR)
 		-t $(DOCKER_BUILDER_IMAGE) \
 		-f dev-docker/builder.dockerfile \
 		--platform linux/$(ARCH) \
-		--build-arg ARCH=$(ARCH) \
-		--build-arg SLURM_VERSION=$(SLURM_VERSION) \
-		--build-arg IMAGE_DAYTIME=$(DOCKER_IMAGE_DAYTIME) \
+		--build-arg BASE_IMAGE=$(BASE_IMAGE) \
 		--build-arg PLUGIN_NAME=$(PLUGIN_NAME) \
 		.
 
