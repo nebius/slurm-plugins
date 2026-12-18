@@ -18,15 +18,15 @@ jobs:
       matrix:
         arch: ['amd64', 'arm64']
         target:
-          - slurm_version: '25.11.8'
+          - slurm_version: '26.05.6-nebius-1+build2'
             distribution: 'ubuntu24.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:25.11.8-ubuntu24.04-20261202134529'
+            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.5-ubuntu24.04-20261217145640'
           - slurm_version: '26.05.6-nebius-1'
             distribution: 'ubuntu24.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-ubuntu24.04-20261202134529'
-          - slurm_version: '26.05.6-nebius-1'
+            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-doca3.3-ubuntu24.04-20261217145640'
+          - slurm_version: '26.05.6-nebius-1+build2'
             distribution: 'ubuntu26.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-ubuntu26.04-20261202134529'
+            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.6-ubuntu26.04-20261217145640'
 
         include:
           - arch: 'amd64'
@@ -38,7 +38,7 @@ jobs:
             runner: 'ubuntu-24.04-arm'
             lib_arch: 'aarch64'
 
-          - deb_release: &plugin_release '8'
+          - deb_release: &plugin_release '9'
 
     steps:
       - name: Checkout repository
@@ -53,7 +53,7 @@ jobs:
           context: spank/nccl-inspector-preconf
           file: spank/nccl-inspector-preconf/Dockerfile
           push: false
-          tags: nccl_inspector_preconf_builder:slurm_${{ matrix.target.slurm_version }}_${{ matrix.target.distribution }}_${{ matrix.deb_release }}
+          tags: nccl_inspector_preconf_builder:${{ matrix.target.distribution }}_${{ matrix.arch }}_${{ matrix.deb_release }}
           platforms: ${{ matrix.platform }}
           load: true
           build-args: |
@@ -72,7 +72,7 @@ jobs:
       - name: Copy build artifacts from container
         # language=bash
         run: |
-          container_id=$(docker create nccl_inspector_preconf_builder:slurm_${{ matrix.target.slurm_version }}_${{ matrix.target.distribution }}_${{ matrix.deb_release }})
+          container_id=$(docker create nccl_inspector_preconf_builder:${{ matrix.target.distribution }}_${{ matrix.arch }}_${{ matrix.deb_release }})
           docker cp "${container_id}:/artifacts/." ./artifacts/
           docker rm "${container_id}"
 
