@@ -118,13 +118,14 @@ for every Slurm/Ubuntu pair listed in the `target` matrix of
 Each target pins the complete `cr.nebius.cloud/ml-containers/slurm` image reference.
 The current targets are:
 
-| Slurm | Distribution |
-| --- | --- |
-| 25.11.8 | ubuntu24.04 |
-| 26.05.6-nebius-1 | ubuntu24.04 |
-| 26.05.6-nebius-1 | ubuntu26.04 |
+| Slurm | Distribution | DOCA |
+| --- | --- | --- |
+| 26.05.6-nebius-1+build2 | ubuntu24.04 | 3.5 |
+| 26.05.6-nebius-1 | ubuntu24.04 | 3.3 |
+| 26.05.6-nebius-1+build2 | ubuntu26.04 | 3.6 |
 
-All targets use image timestamp `20261202134529`.
+All targets use image timestamp `20261217145640` and build for both `amd64`
+and `arm64`. Debian versions retain `+build2`; Docker image tags use `-build2`.
 
 The shared `plugin_release` YAML anchor sets both the package revision and the
 bundle release number. Increment it once for every rebuild. A separate GitHub
@@ -169,12 +170,18 @@ make SLURM_VERSION=<VERSION> docker-headers
 make docker-build
 ```
 
+The default target is Slurm `26.05.6-nebius-1+build2` on Ubuntu 24.04 with
+DOCA 3.5. The Makefile selects DOCA 3.3 for the original Slurm version on
+Ubuntu 24.04 and DOCA 3.6 for Ubuntu 26.04. Override `DOCA_VERSION` or
+`BASE_IMAGE` when targeting another image.
+
 Useful overrides:
 
 ```bash
 make ARCH=amd64 docker-build
 make ARCH=arm64 docker-build
-make SLURM_VERSION=26.05.6-nebius-1 DISTRIBUTION=ubuntu26.04 docker-build
+make SLURM_VERSION=26.05.6-nebius-1 docker-build
+make DISTRIBUTION=ubuntu26.04 docker-build
 make BASE_IMAGE=<FULL_IMAGE_REFERENCE> docker-build
 ```
 
