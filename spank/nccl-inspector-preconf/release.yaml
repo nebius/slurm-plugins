@@ -1,0 +1,16 @@
+# Bump deb_release once per Slurm version to rebuild all its distributions.
+# Remove an entry to drop support. See RELEASING.md.
+bundle_release: 9
+targets:
+  - slurm_version: 26.05.6-nebius-1+build2
+    deb_release: 9
+    distributions:
+      - name: ubuntu24.04
+        image: cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.5-ubuntu24.04-20261217145640@sha256:dd6393b2cd4b37297c462dc77cdc6df1ad5666b9b8bac4776683fae715e127bf
+      - name: ubuntu26.04
+        image: cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.6-ubuntu26.04-20261217145640@sha256:321e1585f6c804b39619722190226f39140f1c4df4246f31c725b96e22185692
+  - slurm_version: 26.05.6-nebius-1
+    deb_release: 9
+    distributions:
+      - name: ubuntu24.04
+        image: cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-doca3.3-ubuntu24.04-20261217145640@sha256:423c6458a933aad04d4c3a67b384cf7f7b9a5ff2ba83b35e4775d99db9e5f238
