@@ -1,3 +1,5 @@
 build
 vendor
 cmake-build-debug
+
+__pycache__/
