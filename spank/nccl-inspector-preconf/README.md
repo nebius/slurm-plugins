@@ -112,37 +112,10 @@ srun --slurmd-debug=debug2 ...
 
 ## Release builds
 
-The `Build NCCL Inspector Pre-Conf` workflow builds DEBs for `amd64` and `arm64`
-for every Slurm/Ubuntu pair listed in the `target` matrix of
-[`spank_nccl-inspector-preconf.yaml`](../../.github/workflows/spank_nccl-inspector-preconf.yaml).
-Each target pins the complete `cr.nebius.cloud/ml-containers/slurm` image reference.
-The current targets are:
-
-| Slurm | Distribution | DOCA |
-| --- | --- | --- |
-| 26.05.6-nebius-1+build2 | ubuntu24.04 | 3.5 |
-| 26.05.6-nebius-1 | ubuntu24.04 | 3.3 |
-| 26.05.6-nebius-1+build2 | ubuntu26.04 | 3.6 |
-
-All targets use image timestamp `20261217145640` and build for both `amd64`
-and `arm64`. Debian versions retain `+build2`; Docker image tags use `-build2`.
-
-The shared `plugin_release` YAML anchor sets both the package revision and the
-bundle release number. Increment it once for every rebuild. A separate GitHub
-release is published for each Ubuntu distribution, named
-`spank-nccl-inspector-preconf-<plugin_release>-<distribution>`.
-The package version is `<slurm_version>-<plugin_release>`. DEB and standalone
-`.so` filenames include the version and architecture, without the Ubuntu version.
-The workflow keeps Ubuntu variants separate when downloading release artifacts.
-
-To build for a new Slurm/Ubuntu pair, add its `slurm_version`, `distribution`,
-and full `image` reference to the target matrix and increment `plugin_release`.
-
-After the workflow publishes the GitHub releases, publish their DEBs to the
-corresponding Ubuntu distributions in Nebius APT
-through TeamCity. GitHub publication alone does not make the packages available
-in APT. Consumers must use the matching Slurm version, Ubuntu distribution, architecture,
-and plugin revision.
+[release.yaml](release.yaml) lists all supported Slurm versions and Ubuntu
+distributions. Bump `deb_release` once for each Slurm version you want to
+rebuild. CI builds all its listed distributions at that revision.
+See [Releasing the plugin](RELEASING.md) for examples and publication steps.
 
 ## Development
 

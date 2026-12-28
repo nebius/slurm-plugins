@@ -1,173 +1,140 @@
 name: Build NCCL Inspector Pre-Conf
 
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  build:
-    name: ${{ matrix.target.distribution }} / Slurm ${{ matrix.target.slurm_version }} / ${{ matrix.arch }}
-    permissions:
-      contents: read
-    runs-on: ${{ matrix.runner }}
+concurrency:
+  group: nccl-inspector-preconf-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  PLUGIN_DIR: spank/nccl-inspector-preconf
+
+jobs:
+  prepare:
+    name: Validate release plan
+    runs-on: ubuntu-24.04
+    outputs:
+      bundle: ${{ steps.plan.outputs.bundle }}
+      targets: ${{ steps.plan.outputs.targets }}
+      distributions: ${{ steps.plan.outputs.distributions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test release validation
+        run: python3 -m unittest discover -s "$PLUGIN_DIR/ci"
+
+      - name: Check proposed versions against published packages
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$PLUGIN_DIR/ci/release.py" --check
+
+      - name: Prepare build and release matrices
+        if: github.event_name == 'workflow_dispatch'
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$PLUGIN_DIR/ci/release.py"
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    needs: prepare
+    name: ${{ matrix.target.distribution }} / ${{ matrix.target.package_version }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        arch: ['amd64', 'arm64']
-        target:
-          - slurm_version: '26.05.6-nebius-1+build2'
-            distribution: 'ubuntu24.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.5-ubuntu24.04-20261217145640'
-          - slurm_version: '26.05.6-nebius-1'
-            distribution: 'ubuntu24.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-doca3.3-ubuntu24.04-20261217145640'
-          - slurm_version: '26.05.6-nebius-1+build2'
-            distribution: 'ubuntu26.04'
-            image: 'cr.nebius.cloud/ml-containers/slurm:26.05.6-nebius-1-build2-doca3.6-ubuntu26.04-20261217145640'
-
+        target: ${{ fromJSON(needs.prepare.outputs.targets) }}
+        arch: [amd64, arm64]
         include:
-          - arch: 'amd64'
-            platform: 'linux/amd64'
-            runner: 'ubuntu-24.04'
-            lib_arch: 'x86_64'
-          - arch: 'arm64'
-            platform: 'linux/arm64'
-            runner: 'ubuntu-24.04-arm'
-            lib_arch: 'aarch64'
-
-          - deb_release: &plugin_release '9'
+          - arch: amd64
+            runner: ubuntu-24.04
+            lib_arch: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            lib_arch: aarch64
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Build docker image
+      - name: Build plugin and Debian package
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: spank/nccl-inspector-preconf
-          file: spank/nccl-inspector-preconf/Dockerfile
-          push: false
-          tags: nccl_inspector_preconf_builder:${{ matrix.target.distribution }}_${{ matrix.arch }}_${{ matrix.deb_release }}
-          platforms: ${{ matrix.platform }}
+          context: ${{ env.PLUGIN_DIR }}
+          file: ${{ env.PLUGIN_DIR }}/Dockerfile
+          tags: nccl_inspector_preconf_builder:local
+          platforms: linux/${{ matrix.arch }}
           load: true
           build-args: |
             SLURM_VERSION=${{ matrix.target.slurm_version }}
             BASE_IMAGE=${{ matrix.target.image }}
             PLUGIN_NAME=spank_nccl_inspector_preconf
-            DEB_RELEASE=${{ matrix.deb_release }}
+            DEB_RELEASE=${{ matrix.target.deb_release }}
             ARCH=${{ matrix.arch }}
             LIB_ARCH=${{ matrix.lib_arch }}
 
-      - name: Create artifacts directory
-        # language=bash
+      - name: Extract and check package
+        env:
+          VERSION: ${{ matrix.target.package_version }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          mkdir -p artifacts
+          container_id=$(docker create nccl_inspector_preconf_builder:local)
+          trap 'docker rm "$container_id"' EXIT
+          docker cp "$container_id:/artifacts" ./artifacts
+          deb="artifacts/spank-nccl-inspector-preconf_${VERSION}_${ARCH}.deb"
+          test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$ARCH"
+          test -s "artifacts/spank_nccl_inspector_preconf_${VERSION}_${ARCH}.so"
 
-      - name: Copy build artifacts from container
-        # language=bash
-        run: |
-          container_id=$(docker create nccl_inspector_preconf_builder:${{ matrix.target.distribution }}_${{ matrix.arch }}_${{ matrix.deb_release }})
-          docker cp "${container_id}:/artifacts/." ./artifacts/
-          docker rm "${container_id}"
-
-      - name: Write build metadata
-        # language=bash
-        run: |
-          cat > "artifacts/metadata-${{ matrix.target.slurm_version }}-${{ matrix.deb_release }}-${{ matrix.target.distribution }}-${{ matrix.arch }}.json" <<EOF
-          {
-            "arch": "${{ matrix.arch }}",
-            "slurm_version": "${{ matrix.target.slurm_version }}",
-            "distribution": "${{ matrix.target.distribution }}",
-            "base_image": "${{ matrix.target.image }}"
-          }
-          EOF
-
-      - name: Upload release bundle as artifact
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: spank-nccl-inspector-preconf_slurm${{ matrix.target.slurm_version }}_deb${{ matrix.deb_release }}_${{ matrix.target.distribution }}_${{ matrix.arch }}
+          name: nccl-${{ needs.prepare.outputs.bundle }}-${{ matrix.target.distribution }}-${{ matrix.target.package_version }}-${{ matrix.arch }}
           path: artifacts/*
           if-no-files-found: error
           retention-days: 7
 
   release:
-    name: Release bundle ${{ matrix.bundle_release }} / ${{ matrix.distribution }}
-    needs: [build]
-    runs-on: ubuntu-26.04
+    if: github.event_name == 'workflow_dispatch'
+    name: Release bundle ${{ needs.prepare.outputs.bundle }} / ${{ matrix.distribution }}
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
-
+    env:
+      RELEASE_TAG: spank-nccl-inspector-preconf-${{ needs.prepare.outputs.bundle }}-${{ matrix.distribution }}
     strategy:
       fail-fast: false
       matrix:
-        bundle_release: [*plugin_release]
-        deb_release: [*plugin_release]
-        distribution: ['ubuntu24.04', 'ubuntu26.04']
-
-    concurrency:
-      group: release-spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}
-      cancel-in-progress: false
-
+        distribution: ${{ fromJSON(needs.prepare.outputs.distributions) }}
     steps:
-      - name: Download all build artifacts for this release
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: spank-nccl-inspector-preconf_slurm*_deb${{ matrix.deb_release }}_${{ matrix.distribution }}_*
+          pattern: nccl-${{ needs.prepare.outputs.bundle }}-${{ matrix.distribution }}-*
           merge-multiple: true
 
-      - name: Show downloaded artifacts
-        # language=bash
-        run: find artifacts -type f -print | sort
-
-      - name: Build release notes
-        # language=bash
-        run: |
-          {
-            echo '| Slurm version | Ubuntu | Arch |'
-            echo '| :---: | :---: | :---: |'
-            find artifacts -type f -name 'metadata-*.json' -print | sort | while read -r file; do
-              slurm_version=$(jq -r '.slurm_version' "$file")
-              distribution=$(jq -r '.distribution' "$file")
-              arch=$(jq -r '.arch' "$file")
-
-              printf '| `%s` | `%s` | `%s` |\n' \
-                "$slurm_version" \
-                "$distribution" \
-                "$arch"
-            done
-          } > release_body.md
-
-      - name: Check if release already exists
-        id: rel
+      - name: Verify release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # language=bash
-        run: |
-          tag="spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
+          GH_TOKEN: ${{ github.token }}
+          DISTRO: ${{ matrix.distribution }}
+        run: python3 "$PLUGIN_DIR/ci/release.py" --verify "$DISTRO"
 
-      - name: Create GitHub Release and upload artifacts
-        if: steps.rel.outputs.exists != 'true'
+      - name: Publish release
         uses: softprops/action-gh-release@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: spank-nccl-inspector-preconf-${{ matrix.bundle_release }}-${{ matrix.distribution }}
-          name: SPANK NCCL Inspector Preconf v${{ matrix.bundle_release }} / ${{ matrix.distribution }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: SPANK NCCL Inspector Preconf v${{ needs.prepare.outputs.bundle }} / ${{ matrix.distribution }}
           body_path: release_body.md
-          draft: false
-          prerelease: false
+          overwrite_files: false
           fail_on_unmatched_files: true
           files: |
             artifacts/*.deb
